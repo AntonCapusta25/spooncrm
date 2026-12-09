@@ -42,6 +42,13 @@ export interface CrmLead {
   hyperzod_merchant_id: string | null;
   contact_person: string | null;
   commission_rate: number;
+  legal_name?: string | null;
+  kvk_number?: string | null;
+  vat_number?: string | null;
+  docusign_envelope_id?: string | null;
+  docusign_status?: string | null;
+  docusign_sent_at?: string | null;
+  docusign_signed_at?: string | null;
   created_at: string;
   updated_at: string;
   assignees?: CrmProfile[];
@@ -89,6 +96,9 @@ export interface CrmPosProof {
 export interface OnboardingApplicationData {
   restaurantName: string;
   thuisbezorgdUrl?: string;
+  legalName?: string;
+  kvkNumber?: string;
+  vatNumber?: string;
   contactPerson: string;
   role?: string;
   phone: string;
@@ -99,6 +109,28 @@ export interface OnboardingApplicationData {
   address?: string;
   city?: string;
   notes?: string;
+}
+
+export interface ContractFormFields {
+  legalName: string;
+  kvkNumber: string;
+  vatNumber: string;
+  tradingName: string;
+  address: string;
+  restaurantEmail: string;
+  contactPerson: string;
+  contactRole: string;
+  commissionRate: number;
+  deliveryModel: string;
+  deliveryZone: string;
+  orderAcceptanceMinutes: string;
+  activationDate: string;
+  sunmiModelSerial: string;
+  sunmiHandoverDate: string;
+  refundsProcedure: string;
+  customerSupportContacts: string;
+  liabilityCap: string;
+  requireSpoonfullCountersign: boolean;
 }
 
 export function isLeadApplication(lead: CrmLead): boolean {
@@ -119,6 +151,9 @@ export function parseApplicationDetails(lead: CrmLead) {
   const deliveryMatch = text.match(/Delivery:\s*([^|\n]+)/i);
   const dateMatch = text.match(/Date:\s*([^|\n]+)/i);
   const contactPrefMatch = text.match(/Preference:\s*([^|\n]+)/i);
+  const legalMatch = text.match(/Legal:\s*([^|\n]+)/i);
+  const kvkMatch = text.match(/KvK:\s*([^|\n]+)/i);
+  const vatMatch = text.match(/VAT:\s*([^|\n]+)/i);
 
   return {
     applicantName: applicantMatch ? applicantMatch[1].trim() : lead.contact_person || 'Partner',
@@ -127,7 +162,10 @@ export function parseApplicationDetails(lead: CrmLead) {
     thuisbezorgdUrl: thuisbezorgdMatch && thuisbezorgdMatch[1].trim() !== 'N/A' ? thuisbezorgdMatch[1].trim() : lead.website || '',
     hasOwnDelivery: deliveryMatch ? deliveryMatch[1].trim() : '',
     date: dateMatch ? dateMatch[1].trim() : lead.updated_at,
-    contactPreference: contactPrefMatch ? contactPrefMatch[1].trim() : 'call'
+    contactPreference: contactPrefMatch ? contactPrefMatch[1].trim() : 'call',
+    legalName: lead.legal_name || (legalMatch && legalMatch[1].trim() !== 'N/A' ? legalMatch[1].trim() : ''),
+    kvkNumber: lead.kvk_number || (kvkMatch && kvkMatch[1].trim() !== 'N/A' ? kvkMatch[1].trim() : ''),
+    vatNumber: lead.vat_number || (vatMatch && vatMatch[1].trim() !== 'N/A' ? vatMatch[1].trim() : '')
   };
 }
 

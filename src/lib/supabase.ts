@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { CrmLead, CrmProfile, CrmVisit, CrmPosProof, CrmItineraryItem, LeadStage } from '../types/crm';
+import { CrmLead, CrmProfile, CrmVisit, CrmPosProof, CrmItineraryItem, LeadStage, OnboardingApplicationData, ContractFormFields } from '../types/crm';
 
 export const SUPABASE_URL = "https://qttdcibitumvwsrxqeld.supabase.co";
 export const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF0dGRjaWJpdHVtdndzcnhxZWxkIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4MTI5NDUzNSwiZXhwIjoyMDk2ODcwNTM1fQ.JpDFwAdN-kRzhRWSQcfVZVKJjnDfGb1fZ6M52iWP0OA";
@@ -226,11 +226,14 @@ export async function searchLeadsForMatching(query: string): Promise<CrmLead[]> 
 
 // Submit Onboarding Application: match scraped lead or add new write + map point
 export async function submitOnboardingApplication(
-  payload: import('../types/crm').OnboardingApplicationData
+  payload: OnboardingApplicationData
 ): Promise<{ success: boolean; lead: CrmLead | null; isNewLead: boolean; message: string }> {
   try {
     const now = new Date().toISOString();
-    const appNote = `[INBOUND_APPLICATION] Date: ${now} | Applicant: ${payload.contactPerson} (${payload.role || 'Partner'}) | Phone: ${payload.phone} | Email: ${payload.email} | Delivery: ${payload.hasOwnDelivery || 'Not specified'} | Thuisbezorgd: ${payload.thuisbezorgdUrl || 'N/A'} | Preference: ${payload.preferredContact || 'call'}`;
+    const legalStr = payload.legalName?.trim() || 'N/A';
+    const kvkStr = payload.kvkNumber?.trim() || 'N/A';
+    const vatStr = payload.vatNumber?.trim() || 'N/A';
+    const appNote = `[INBOUND_APPLICATION] Date: ${now} | Applicant: ${payload.contactPerson} (${payload.role || 'Partner'}) | Phone: ${payload.phone} | Email: ${payload.email} | Legal: ${legalStr} | KvK: ${kvkStr} | VAT: ${vatStr} | Delivery: ${payload.hasOwnDelivery || 'Not specified'} | Thuisbezorgd: ${payload.thuisbezorgdUrl || 'N/A'} | Preference: ${payload.preferredContact || 'call'}`;
 
     let matchedLead: CrmLead | null = null;
 
@@ -264,22 +267,43 @@ export async function submitOnboardingApplication(
       const existingNotes = matchedLead.notes ? `${appNote}\n---\n${matchedLead.notes}` : appNote;
       const newStage: LeadStage = matchedLead.stage === 'discovered' ? 'contacted' : matchedLead.stage;
 
-      const { data: updated, error } = await supabase
+      const baseUpdates = {
+        contact_person: payload.contactPerson.trim(),
+        phone: payload.phone.trim(),
+        email: payload.email.trim(),
+        website: payload.thuisbezorgdUrl?.trim() || matchedLead.website,
+        stage: newStage,
+        priority: 'urgent' as const,
+        status: 'active' as const,
+        notes: existingNotes,
+        updated_at: now
+      };
+
+      const extendedUpdates = {
+        ...baseUpdates,
+        ...(payload.legalName?.trim() ? { legal_name: payload.legalName.trim() } : {}),
+        ...(payload.kvkNumber?.trim() ? { kvk_number: payload.kvkNumber.trim() } : {}),
+        ...(payload.vatNumber?.trim() ? { vat_number: payload.vatNumber.trim() } : {})
+      };
+
+      let { data: updated, error } = await supabase
         .from('crm_leads')
-        .update({
-          contact_person: payload.contactPerson.trim(),
-          phone: payload.phone.trim(),
-          email: payload.email.trim(),
-          website: payload.thuisbezorgdUrl?.trim() || matchedLead.website,
-          stage: newStage,
-          priority: 'urgent',
-          status: 'active',
-          notes: existingNotes,
-          updated_at: now
-        })
+        .update(extendedUpdates)
         .eq('id', matchedLead.id)
         .select()
         .single();
+
+      // Fallback if legal_name/kvk_number/vat_number columns are not migrated yet
+      if (error && (error.message?.includes('column') || error.code === 'PGRST204')) {
+        const retry = await supabase
+          .from('crm_leads')
+          .update(baseUpdates)
+          .eq('id', matchedLead.id)
+          .select()
+          .single();
+        updated = retry.data;
+        error = retry.error;
+      }
 
       if (error) {
         console.error('Failed to update matched lead application:', error);
@@ -325,11 +349,28 @@ export async function submitOnboardingApplication(
       updated_at: now
     };
 
-    const { data: created, error: insertError } = await supabase
+    const extendedNewLeadRecord = {
+      ...newLeadRecord,
+      ...(payload.legalName?.trim() ? { legal_name: payload.legalName.trim() } : {}),
+      ...(payload.kvkNumber?.trim() ? { kvk_number: payload.kvkNumber.trim() } : {}),
+      ...(payload.vatNumber?.trim() ? { vat_number: payload.vatNumber.trim() } : {})
+    };
+
+    let { data: created, error: insertError } = await supabase
       .from('crm_leads')
-      .insert(newLeadRecord)
+      .insert(extendedNewLeadRecord)
       .select()
       .single();
+
+    if (insertError && (insertError.message?.includes('column') || insertError.code === 'PGRST204')) {
+      const retry = await supabase
+        .from('crm_leads')
+        .insert(newLeadRecord)
+        .select()
+        .single();
+      created = retry.data;
+      insertError = retry.error;
+    }
 
     if (insertError) {
       console.error('Failed to create new lead application:', insertError);
@@ -348,5 +389,77 @@ export async function submitOnboardingApplication(
     return { success: false, lead: null, isNewLead: false, message: err.message || 'Unknown error' };
   }
 }
+
+export interface DocusignSendResponse {
+  success: boolean;
+  configured?: boolean;
+  envelope_id?: string;
+  status?: string;
+  transaction_id?: string;
+  missing_vars?: string[];
+  error?: string;
+}
+
+// Send Restaurant Partnership Agreement via DocuSign Edge Function
+export async function sendDocusignContract(params: {
+  leadId: string;
+  pdfBase64: string;
+  fileName: string;
+  contractFields: ContractFormFields;
+  transactionId?: string;
+}): Promise<DocusignSendResponse> {
+  try {
+    const transactionId = params.transactionId || crypto.randomUUID();
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/docusign-send-contract`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+      },
+      body: JSON.stringify({
+        lead_id: params.leadId,
+        pdf_base64: params.pdfBase64,
+        file_name: params.fileName,
+        contract_fields: params.contractFields,
+        transaction_id: transactionId
+      })
+    });
+
+    const result = await response.json();
+    return { ...result, transaction_id: result.transaction_id || transactionId };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err.message || 'Network request to DocuSign Edge Function failed'
+    };
+  }
+}
+
+// Refresh DocuSign envelope status from Edge Function
+export async function refreshDocusignStatus(leadId: string, envelopeId: string): Promise<{
+  success: boolean;
+  status?: string;
+  error?: string;
+}> {
+  try {
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/docusign-status`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+      },
+      body: JSON.stringify({
+        lead_id: leadId,
+        envelope_id: envelopeId
+      })
+    });
+    return await response.json();
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Failed to check DocuSign status' };
+  }
+}
+
 
 

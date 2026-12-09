@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   Building2, Phone, Mail, User, CheckCircle2, ArrowRight, ArrowLeft, 
   Sparkles, ExternalLink, MessageCircle, Calendar, Store, AlertCircle, 
-  Loader2, MapPin, Check, RefreshCw, X
+  Loader2, MapPin, Check, RefreshCw, X, FileText, Hash
 } from 'lucide-react';
 import { CrmLead, OnboardingApplicationData } from '../../types/crm';
 import { searchLeadsForMatching, submitOnboardingApplication } from '../../lib/supabase';
@@ -40,7 +40,7 @@ const DELIVERY_OPTIONS = [
 ];
 
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialLead }) => {
-  // Step state: 1 = Restaurant, 2 = Own Delivery, 3 = Contact Person, 4 = Phone & Email, 5 = Congrats
+  // Step state: 1 = Restaurant, 2 = Own Delivery, 3 = Legal & Tax Info, 4 = Contact Person, 5 = Phone & Email, 6 = Congrats
   const [step, setStep] = useState<number>(1);
 
   // Form State
@@ -49,6 +49,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
   const [thuisbezorgdUrl, setThuisbezorgdUrl] = useState<string>(initialLead?.website || '');
   const [isThuisbezorgdLink, setIsThuisbezorgdLink] = useState<boolean>(false);
   const [hasOwnDelivery, setHasOwnDelivery] = useState<string>('Yes, we do our own delivery');
+  const [legalName, setLegalName] = useState<string>(initialLead?.legal_name || '');
+  const [kvkNumber, setKvkNumber] = useState<string>(initialLead?.kvk_number || '');
+  const [vatNumber, setVatNumber] = useState<string>(initialLead?.vat_number || '');
   const [contactName, setContactName] = useState<string>(initialLead?.contact_person || '');
   const [role, setRole] = useState<string>('Owner / Proprietor');
   const [phone, setPhone] = useState<string>(initialLead?.phone || '+31 ');
@@ -130,14 +133,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
 
   // Focus input on step change
   useEffect(() => {
-    if (step === 1 || step === 3 || step === 4) {
+    if (step === 1 || step === 3 || step === 4 || step === 5) {
       setTimeout(() => inputRef.current?.focus(), 150);
     }
   }, [step]);
 
-  // Trigger celebration confetti when entering congrats screen (Step 5)
+  // Trigger celebration confetti when entering congrats screen (Step 6)
   useEffect(() => {
-    if (step === 5) {
+    if (step === 6) {
       fireCelebration();
     }
   }, [step]);
@@ -145,18 +148,20 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
   // Step Validations
   const canProceedStep1 = restaurantInput.trim().length > 1;
   const canProceedStep2 = hasOwnDelivery.trim().length > 0;
-  const canProceedStep3 = contactName.trim().length > 1;
+  const cleanKvk = kvkNumber.replace(/\D/g, '');
+  const canProceedStep3 = legalName.trim().length > 1 && cleanKvk.length === 8;
+  const canProceedStep4 = contactName.trim().length > 1;
 
-  // Step 4 Validation (phone must have at least 8 digits)
+  // Step 5 Validation (phone must have at least 8 digits)
   const cleanPhone = phone.replace(/\D/g, '');
   const isValidPhone = cleanPhone.length >= 8;
   const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-  const canProceedStep4 = isValidPhone && isValidEmail;
+  const canProceedStep5 = isValidPhone && isValidEmail;
 
   // Handle Form Submit
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!canProceedStep4 || isSubmitting) return;
+    if (!canProceedStep5 || isSubmitting) return;
 
     setIsSubmitting(true);
     setErrorMessage(null);
@@ -164,6 +169,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
     const payload: OnboardingApplicationData = {
       restaurantName: selectedLead?.name || (isThuisbezorgdLink ? extractNameFromUrl(thuisbezorgdUrl) || restaurantInput : restaurantInput),
       thuisbezorgdUrl: isThuisbezorgdLink ? restaurantInput : thuisbezorgdUrl || undefined,
+      legalName: legalName.trim(),
+      kvkNumber: cleanKvk,
+      vatNumber: vatNumber.trim().toUpperCase() || undefined,
       hasOwnDelivery: hasOwnDelivery,
       contactPerson: contactName.trim(),
       role: role,
@@ -183,7 +191,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
         isNewLead: res.isNewLead
       });
       setIsSubmitting(false);
-      setStep(5);
+      setStep(6);
     } else {
       setIsSubmitting(false);
       setErrorMessage(res.message || 'Failed to submit application. Please check your network connection.');
@@ -197,7 +205,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
       if (step === 1 && canProceedStep1) setStep(2);
       else if (step === 2 && canProceedStep2) setStep(3);
       else if (step === 3 && canProceedStep3) setStep(4);
-      else if (step === 4 && canProceedStep4) handleSubmit();
+      else if (step === 4 && canProceedStep4) setStep(5);
+      else if (step === 5 && canProceedStep5) handleSubmit();
     }
   };
 
@@ -234,7 +243,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
       <div className="fixed top-0 left-0 right-0 z-40 bg-[#E4E4E7] h-1.5 overflow-hidden">
         <div 
           className="h-full bg-gradient-to-r from-[#FF5A1F] to-[#FF8A50] transition-all duration-500 ease-out"
-          style={{ width: `${(step / 5) * 100}%` }}
+          style={{ width: `${(step / 6) * 100}%` }}
         />
       </div>
 
@@ -515,8 +524,103 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
           </div>
         )}
 
-        {/* STEP 3: Contact Person Name & Role */}
+        {/* STEP 3: Legal Entity, KvK & VAT (for contract pre-filling) */}
         {step === 3 && (
+          <div className="w-full animate-in fade-in slide-in-from-bottom-4 duration-300">
+            <div className="space-y-2 mb-6 md:mb-8">
+              <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#18181B] tracking-tight">
+                What are your official business details?
+              </h1>
+              <p className="text-sm md:text-base text-[#71717A]">
+                We use this to pre-fill your Spoonfull partnership agreement so you only need to review and sign.
+              </p>
+            </div>
+
+            <div className="space-y-4 mb-6">
+              <div>
+                <label className="block text-xs font-semibold text-[#71717A] mb-1.5">
+                  Registered Legal Entity Name <span className="text-[#FF5A1F]">*</span>
+                </label>
+                <div className="relative flex items-center">
+                  <Building2 className="w-5 h-5 text-[#A1A1AA] absolute left-4" />
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={legalName}
+                    onChange={(e) => setLegalName(e.target.value)}
+                    placeholder="e.g. HK Burgers B.V. or Restaurant V.O.F."
+                    className="w-full pl-12 pr-4 py-4 bg-white text-base md:text-lg text-[#18181B] rounded-2xl border-2 border-[#E4E4E7] focus:border-[#FF5A1F] focus:ring-4 focus:ring-[#FF5A1F]/10 outline-none transition-all shadow-sm placeholder:text-[#A1A1AA]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#71717A] mb-1.5">
+                    KvK Number (8 digits) <span className="text-[#FF5A1F]">*</span>
+                  </label>
+                  <div className="relative flex items-center">
+                    <Hash className="w-5 h-5 text-[#A1A1AA] absolute left-4" />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={8}
+                      value={kvkNumber}
+                      onChange={(e) => setKvkNumber(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                      placeholder="e.g. 95201769"
+                      className="w-full pl-12 pr-4 py-4 bg-white text-base md:text-lg text-[#18181B] rounded-2xl border-2 border-[#E4E4E7] focus:border-[#FF5A1F] focus:ring-4 focus:ring-[#FF5A1F]/10 outline-none transition-all shadow-sm placeholder:text-[#A1A1AA] font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#71717A] mb-1.5">
+                    VAT (BTW) Number <span className="text-[#A1A1AA] font-normal">(optional)</span>
+                  </label>
+                  <div className="relative flex items-center">
+                    <FileText className="w-5 h-5 text-[#A1A1AA] absolute left-4" />
+                    <input
+                      type="text"
+                      value={vatNumber}
+                      onChange={(e) => setVatNumber(e.target.value.toUpperCase())}
+                      placeholder="e.g. NL123456789B01"
+                      className="w-full pl-12 pr-4 py-4 bg-white text-base md:text-lg text-[#18181B] rounded-2xl border-2 border-[#E4E4E7] focus:border-[#FF5A1F] focus:ring-4 focus:ring-[#FF5A1F]/10 outline-none transition-all shadow-sm placeholder:text-[#A1A1AA] font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Navigation Buttons */}
+            <div className="mt-8 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#71717A] hover:text-[#18181B] px-3 py-2 rounded-lg hover:bg-white transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!canProceedStep3}
+                onClick={() => setStep(4)}
+                className={`flex items-center gap-2 px-6 py-3.5 rounded-xl font-bold text-sm transition-all shadow-md cursor-pointer ${
+                  canProceedStep3
+                    ? 'bg-[#FF5A1F] hover:bg-[#E04B14] text-white shadow-[#FF5A1F]/30 hover:scale-[1.02]'
+                    : 'bg-[#E4E4E7] text-[#A1A1AA] cursor-not-allowed shadow-none'
+                }`}
+              >
+                <span>Continue</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 4: Contact Person Name & Role */}
+        {step === 4 && (
           <div className="w-full animate-in fade-in slide-in-from-bottom-4 duration-300">
             <div className="space-y-2 mb-6 md:mb-8">
               <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#18181B] tracking-tight">
@@ -574,7 +678,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
             <div className="mt-8 flex items-center justify-between">
               <button
                 type="button"
-                onClick={() => setStep(2)}
+                onClick={() => setStep(3)}
                 className="flex items-center gap-1.5 text-xs font-semibold text-[#71717A] hover:text-[#18181B] px-3 py-2 rounded-lg hover:bg-white transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -583,10 +687,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
 
               <button
                 type="button"
-                disabled={!canProceedStep3}
-                onClick={() => setStep(4)}
+                disabled={!canProceedStep4}
+                onClick={() => setStep(5)}
                 className={`flex items-center gap-2 px-6 py-3.5 rounded-xl font-bold text-sm transition-all shadow-md cursor-pointer ${
-                  canProceedStep3
+                  canProceedStep4
                     ? 'bg-[#FF5A1F] hover:bg-[#E04B14] text-white shadow-[#FF5A1F]/30 hover:scale-[1.02]'
                     : 'bg-[#E4E4E7] text-[#A1A1AA] cursor-not-allowed shadow-none'
                 }`}
@@ -598,8 +702,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
           </div>
         )}
 
-        {/* STEP 4: Phone Number & Email */}
-        {step === 4 && (
+        {/* STEP 5: Phone Number & Email */}
+        {step === 5 && (
           <div className="w-full animate-in fade-in slide-in-from-bottom-4 duration-300">
             <div className="space-y-2 mb-6 md:mb-8">
               <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#18181B] tracking-tight">
@@ -694,7 +798,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
             <div className="mt-8 flex items-center justify-between">
               <button
                 type="button"
-                onClick={() => setStep(3)}
+                onClick={() => setStep(4)}
                 className="flex items-center gap-1.5 text-xs font-semibold text-[#71717A] hover:text-[#18181B] px-3 py-2 rounded-lg hover:bg-white transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -703,10 +807,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
 
               <button
                 type="button"
-                disabled={!canProceedStep4 || isSubmitting}
+                disabled={!canProceedStep5 || isSubmitting}
                 onClick={() => handleSubmit()}
                 className={`flex items-center gap-2 px-7 py-4 rounded-xl font-bold text-sm md:text-base transition-all shadow-lg cursor-pointer ${
-                  canProceedStep4 && !isSubmitting
+                  canProceedStep5 && !isSubmitting
                     ? 'bg-[#FF5A1F] hover:bg-[#E04B14] text-white shadow-[#FF5A1F]/30 hover:scale-[1.02]'
                     : 'bg-[#E4E4E7] text-[#A1A1AA] cursor-not-allowed shadow-none'
                 }`}
@@ -727,8 +831,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
           </div>
         )}
 
-        {/* STEP 5: CONGRATS SCREEN & ACTIONS */}
-        {step === 5 && (
+        {/* STEP 6: CONGRATS SCREEN & ACTIONS */}
+        {step === 6 && (
           <div className="w-full text-center animate-in zoom-in-95 duration-500 py-4">
             
             {/* Big Party Icon */}
@@ -778,6 +882,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
                 <div>
                   <span className="text-[#A1A1AA] block">Email</span>
                   <span className="font-semibold text-[#18181B] truncate block">{email}</span>
+                </div>
+                <div>
+                  <span className="text-[#A1A1AA] block">Legal Entity & KvK</span>
+                  <span className="font-semibold text-[#18181B]">{legalName} (KvK {cleanKvk})</span>
+                </div>
+                <div>
+                  <span className="text-[#A1A1AA] block">VAT (BTW)</span>
+                  <span className="font-semibold text-[#18181B]">{vatNumber || 'Not provided'}</span>
                 </div>
                 <div className="col-span-2">
                   <span className="text-[#A1A1AA] block">Application Status</span>
@@ -847,6 +959,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onExit, initialL
                   setStep(1);
                   setRestaurantInput('');
                   setSelectedLead(null);
+                  setLegalName('');
+                  setKvkNumber('');
+                  setVatNumber('');
                   setContactName('');
                   setPhone('+31 ');
                   setEmail('');
